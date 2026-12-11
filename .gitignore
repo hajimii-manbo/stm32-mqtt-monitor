@@ -1,0 +1,33 @@
+# ===== Keil MDK 编译输出 =====
+firmware/Project/Objects/
+firmware/Project/Listings/
+
+# 目标文件、依赖、清单、反汇编、烧录镜像等构建产物
+*.o
+*.d
+*.crf
+*.axf
+*.elf
+*.hex
+*.bin
+*.map
+*.lnp
+*.sct
+*.dep
+*.htm
+*.build_log.htm
+*.lst
+*.dis
+
+# Keil 个人界面布局与局部配置（换人打开会变动，不入库）
+*.uvguix.*
+
+# ===== 其他常见杂项 =====
+__pycache__/
+*.py[cod]
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.env

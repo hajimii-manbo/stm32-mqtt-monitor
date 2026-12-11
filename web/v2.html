@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STM32 设备面板 V2</title>
+  <style>
+    /* 全局配色和基础排版：浅色背景与细边框用于区分监控区域，同时保证数字清晰。 */
+    :root {
+      color-scheme: light;
+      --bg: #f4f6f8;
+      --surface: #fff;
+      --line: #e1e6eb;
+      --text: #18212b;
+      --muted: #6d7782;
+      --blue: #216cf3;
+      --cyan: #16a5c7;
+      --green: #16a36d;
+      --orange: #e38a20;
+      --red: #dc4c55;
+      --shadow: 0 5px 18px rgba(25, 36, 48, .06);
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--text); background: var(--bg); }
+    button { font: inherit; }
+    /* 顶部设备名称与 MQTT 连接状态；连接圆点由脚本切换在线、离线和错误样式。 */
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 18px clamp(18px, 5vw, 64px); background: var(--surface); border-bottom: 1px solid var(--line); }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 25px; letter-spacing: 0; }
+    .subtitle { margin-top: 5px; color: var(--muted); font-size: 13px; }
+    .connection { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 13px; }
+    .connection-dot { width: 10px; height: 10px; border-radius: 50%; background: #aeb7c0; }
+    .connection-dot.online { background: var(--green); box-shadow: 0 0 0 4px #e6f7ef; }
+    .connection-dot.error { background: var(--red); box-shadow: 0 0 0 4px #fff0f1; }
+    /* 页面主容器和运行模式工具栏。 */
+    main { max-width: 1240px; margin: 0 auto; padding: 24px clamp(18px, 5vw, 64px) 38px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 20px; }
+    .toolbar-title { margin-right: auto; font-size: 16px; font-weight: 650; }
+    .mode-control { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+    .mode-control input { accent-color: var(--blue); width: 17px; height: 17px; }
+    .mode-badge { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); background: var(--surface); font-size: 12px; }
+    .mode-badge.active { border-color: #b9d0ff; color: var(--blue); background: #edf3ff; }
+    .section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 22px 0 11px; }
+    .section-title h2 { font-size: 16px; }
+    .section-title span { color: var(--muted); font-size: 12px; }
+    /* 六类传感器卡片在宽屏排列为 6 列，媒体查询会在小屏自动减少列数。 */
+    .sensor-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+    .sensor-card, .actuator-card, .message-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+    .sensor-card { min-height: 220px; padding: 16px; }
+    .sensor-label { color: var(--muted); font-size: 13px; }
+    .sensor-value { margin-top: 12px; font-size: 26px; font-weight: 700; }
+    .sensor-unit { margin-left: 3px; color: var(--muted); font-size: 12px; font-weight: 400; }
+    .visual { position: relative; height: 118px; margin-top: 10px; }
+    .thermometer { position: absolute; left: 50%; bottom: 7px; width: 22px; height: 92px; transform: translateX(-50%); border: 3px solid #bfc9d3; border-radius: 14px; background: #eef2f5; }
+    .thermometer::before { content: ""; position: absolute; left: 50%; bottom: 8px; width: 8px; height: 65%; transform: translateX(-50%); border-radius: 8px; background: linear-gradient(to top, #e35a57 var(--thermo-fill, 35%), #d5dde4 var(--thermo-fill, 35%)); }
+    .thermometer::after { content: ""; position: absolute; left: 50%; bottom: -16px; width: 35px; height: 35px; transform: translateX(-50%); border-radius: 50%; background: #e35a57; border: 3px solid #bfc9d3; }
+    .humidity-visual { display: grid; place-items: center; height: 112px; }
+    .droplet { width: 60px; height: 78px; position: relative; transform: rotate(45deg); border-radius: 65% 35% 65% 35%; background: linear-gradient(to top, #bdeaf5 var(--humidity-fill, 50%), #edfafd var(--humidity-fill, 50%)); border: 3px solid #8bd2e4; }
+    .droplet::after { content: ""; position: absolute; inset: 7px; border-radius: inherit; border: 1px solid rgba(255,255,255,.8); }
+    .gauge-visual { display: grid; place-items: end center; height: 112px; }
+    .gauge { width: min(130px, 100%); height: 66px; overflow: hidden; position: relative; border-radius: 130px 130px 0 0; background: conic-gradient(from 270deg at 50% 100%, #62bb7c 0 32%, #f0c451 32% 68%, #df6d6d 68% 100%); }
+    .gauge::before { content: ""; position: absolute; inset: 10px 10px 0; border-radius: 120px 120px 0 0; background: var(--surface); }
+    .gauge::after { content: ""; position: absolute; left: 50%; bottom: 7px; width: 4px; height: 51px; transform: translateX(-50%) rotate(var(--gauge-angle, -38deg)); transform-origin: 50% 100%; border-radius: 4px; background: var(--text); }
+    .gauge-center { position: absolute; z-index: 1; left: 50%; bottom: 3px; width: 13px; height: 13px; transform: translateX(-50%); border-radius: 50%; background: var(--text); }
+    .level-bars { display: flex; align-items: end; justify-content: center; gap: 5px; height: 112px; padding-bottom: 8px; }
+    .level-bars i { display: block; width: 16px; border-radius: 4px 4px 0 0; background: #dce3e9; }
+    .level-bars i:nth-child(1) { height: 34px; }.level-bars i:nth-child(2) { height: 49px; }.level-bars i:nth-child(3) { height: 67px; }.level-bars i:nth-child(4) { height: 88px; }
+    .level-bars i.on { background: linear-gradient(to top, var(--orange), #f7c268); }
+    /* 人体人形由 CSS 绘制；present/absent/unknown 属性决定其颜色与背景状态。 */
+    .presence-visual { display: grid; place-items: center; }
+    .presence-icon { position: relative; width: 88px; height: 88px; border-radius: 50%; color: #9aa7b5; background: #eef2f5; transition: color .2s, background .2s; }
+    .presence-icon::before, .presence-icon::after { content: ""; position: absolute; left: 50%; transform: translateX(-50%); background: currentColor; }
+    .presence-icon::before { top: 16px; width: 17px; height: 17px; border-radius: 50%; }
+    .presence-icon::after { top: 38px; width: 37px; height: 35px; border-radius: 14px 14px 4px 4px; clip-path: polygon(0 0, 100% 0, 100% 49%, 77% 49%, 77% 100%, 55% 100%, 50% 58%, 45% 100%, 23% 100%, 23% 49%, 0 49%); }
+    .presence-card[data-presence="present"] .presence-icon { color: #118456; background: #dff5e9; }
+    .presence-card[data-presence="present"] .sensor-value { color: #118456; }
+    .presence-card[data-presence="unknown"] .sensor-value { color: var(--muted); font-size: 20px; }
+    /* 执行器卡片本身就是按钮，点击整张图形即可切换；.on 类控制图形亮起样式。 */
+    .actuator-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .actuator-card { min-height: 218px; padding: 15px; border: 1px solid var(--line); cursor: pointer; text-align: left; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+    .actuator-card:hover { border-color: #a8c5fa; box-shadow: 0 7px 22px rgba(33,108,243,.12); transform: translateY(-2px); }
+    .actuator-card:focus-visible { outline: 3px solid #cfe0ff; outline-offset: 2px; }
+    .actuator-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .actuator-name { font-size: 14px; font-weight: 650; }
+    .actuator-status { color: var(--muted); font-size: 12px; }
+    .actuator-visual { display: grid; place-items: center; height: 122px; }
+    .bulb { position: relative; width: 54px; height: 54px; border-radius: 50%; background: #dce3e9; border: 4px solid #b7c2cc; }
+    .bulb::after { content: ""; position: absolute; left: 13px; top: 49px; width: 22px; height: 20px; border: 4px solid #b7c2cc; border-top: 0; border-radius: 0 0 8px 8px; }
+    .actuator-card.on .bulb { background: #ffd65a; border-color: #e7a91c; box-shadow: 0 0 0 9px #fff5cf, 0 0 32px #ffd65a; }
+    .actuator-card.on .bulb::after { border-color: #e7a91c; }
+    .speaker { position: relative; width: 66px; height: 54px; }
+    .speaker::before { content: ""; position: absolute; left: 4px; top: 19px; width: 24px; height: 18px; border-radius: 3px; background: #c4cdd6; }
+    .speaker::after { content: ""; position: absolute; left: 23px; top: 10px; border-top: 18px solid transparent; border-bottom: 18px solid transparent; border-right: 30px solid #c4cdd6; }
+    .speaker-waves { position: absolute; left: 57px; top: 9px; width: 18px; height: 36px; border-right: 3px solid #c4cdd6; border-radius: 50%; }
+    .actuator-card.on .speaker::before { background: #76c8a5; }.actuator-card.on .speaker::after { border-right-color: #76c8a5; }.actuator-card.on .speaker-waves { border-right-color: #76c8a5; box-shadow: 8px 0 0 -5px #76c8a5; }
+    .servo { position: relative; width: 67px; height: 76px; border: 5px solid #aebac5; border-radius: 8px; background: #dce3e9; }
+    .servo::before { content: ""; position: absolute; left: 50%; top: -24px; width: 52px; height: 12px; transform: translateX(-50%) rotate(var(--servo-angle, 0deg)); transform-origin: 50% 100%; border-radius: 6px; background: #b2bdc7; }
+    .servo::after { content: ""; position: absolute; left: 50%; top: 25px; width: 17px; height: 17px; transform: translateX(-50%); border-radius: 50%; background: #9ba8b3; }
+    .actuator-card.on .servo { border-color: #6bbf9a; background: #dff6ea; }.actuator-card.on .servo::before { background: #4caf83; }
+    /* OLED 使用屏幕外框和像素点阵表示；开机时屏幕转为深色并点亮青绿色像素。 */
+    .oled-screen { width: 88px; height: 66px; display: grid; place-items: center; border: 6px solid #aebac5; border-radius: 8px; background: #e6ebef; box-shadow: 0 7px 0 -3px #aebac5; transition: background .18s, border-color .18s, box-shadow .18s; }
+    .oled-pixels { display: grid; grid-template-columns: repeat(5, 6px); grid-template-rows: repeat(3, 6px); gap: 4px; }
+    .oled-pixels i { width: 6px; height: 6px; border-radius: 1px; background: #aebac5; }
+    .actuator-card.on .oled-screen { border-color: #45545e; background: #172b2d; box-shadow: 0 7px 0 -3px #45545e, 0 0 0 8px #e2f7f3; }
+    .actuator-card.on .oled-pixels i { background: #49dec3; box-shadow: 0 0 5px rgba(73, 222, 195, .75); }
+    .actuator-hint { color: var(--muted); font-size: 11px; text-align: center; }
+    /* 底部区域包含原始 MQTT 报文及自定义发布工具。 */
+    .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+    .message-panel { padding: 15px; }
+    .message-panel h3 { font-size: 14px; }
+    .message-panel p { margin-top: 7px; color: var(--muted); font-size: 12px; }
+    .raw { min-height: 40px; margin-top: 12px; padding: 10px; border-radius: 5px; color: #d5e5f6; background: #18212b; font: 12px/1.4 Consolas, monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .custom-publish { display: grid; grid-template-columns: 1fr auto; gap: 7px; margin-top: 12px; }
+    .custom-publish input { min-width: 0; padding: 8px 9px; border: 1px solid var(--line); border-radius: 5px; }
+    .custom-publish button { padding: 0 13px; border: 0; border-radius: 5px; color: #fff; background: var(--blue); }
+    .publish-status { min-height: 18px; margin-top: 8px !important; }
+    /* 平板和手机断点逐步减少列数，避免卡片和图形被挤压。 */
+    @media (max-width: 1160px) { .sensor-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }.actuator-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .topbar { align-items: flex-start; flex-direction: column; }.sensor-grid, .actuator-grid, .bottom-grid { grid-template-columns: 1fr 1fr; }.sensor-card { min-height: 205px; padding: 13px; }.sensor-value { font-size: 23px; } }
+    @media (max-width: 420px) { .actuator-grid, .bottom-grid { grid-template-columns: 1fr; }.toolbar { align-items: flex-start; flex-direction: column; }.toolbar-title { margin-right: 0; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div><h1>STM32 设备面板</h1><p class="subtitle">V2 · 图形化状态与直接控制</p></div>
+    <div class="connection" aria-live="polite"><span id="connection-dot" class="connection-dot"></span><span id="status">正在连接 MQTT Broker...</span></div>
+  </header>
+  <main>
+    <!-- 开关分别发送 getdata:0/1 与 auto:0/1；旁边标签反映页面当前选择状态。 -->
+    <div class="toolbar">
+      <strong class="toolbar-title">运行设置</strong>
+      <label class="mode-control"><input id="data-toggle" type="checkbox">自动获取状态</label>
+      <label class="mode-control"><input id="auto-toggle" type="checkbox">自动模式</label>
+      <span id="data-badge" class="mode-badge">上报：关闭</span>
+      <span id="auto-badge" class="mode-badge">联动：关闭</span>
+    </div>
+
+    <!-- 卡片字段对应 Data:温度:湿度:人体检测:MQ2:光敏:热敏:LED:S90:蜂鸣器。 -->
+    <div class="section-title"><h2>传感器</h2><span id="last-update">等待 Data 数据</span></div>
+    <section class="sensor-grid">
+      <article class="sensor-card"><div class="sensor-label">温度</div><div class="sensor-value"><span id="temperature">--</span><span class="sensor-unit">°C</span></div><div class="visual"><div id="thermometer" class="thermometer"></div></div></article>
+      <article class="sensor-card"><div class="sensor-label">湿度</div><div class="sensor-value"><span id="humidity">--</span><span class="sensor-unit">%</span></div><div class="visual humidity-visual"><div id="droplet" class="droplet"></div></div></article>
+      <article id="presence-card" class="sensor-card presence-card" data-presence="unknown">
+        <div class="sensor-label">人体检测</div>
+        <div id="presence-status" class="sensor-value" aria-live="polite">等待检测</div>
+        <div class="visual presence-visual" aria-hidden="true"><span class="presence-icon"></span></div>
+      </article>
+      <article class="sensor-card"><div class="sensor-label">MQ2 气体</div><div class="sensor-value"><span id="mq2">--</span><span class="sensor-unit">级</span></div><div class="visual gauge-visual"><div id="mq2-gauge" class="gauge"><span class="gauge-center"></span></div></div></article>
+      <article class="sensor-card"><div class="sensor-label">光敏</div><div class="sensor-value"><span id="light">--</span><span class="sensor-unit">级</span></div><div id="light-bars" class="visual level-bars"><i></i><i></i><i></i><i></i></div></article>
+      <article class="sensor-card"><div class="sensor-label">热敏</div><div class="sensor-value"><span id="thermal">--</span><span class="sensor-unit">级</span></div><div id="thermal-bars" class="visual level-bars"><i></i><i></i><i></i><i></i></div></article>
+    </section>
+
+    <div class="section-title"><h2>执行器</h2><span>点击图形切换并发布到 DOWN</span></div>
+    <!-- 点击执行器卡片发送 set:<设备>:1:<状态>；之后以设备 Data 或 ack 应答为准。 -->
+    <section class="actuator-grid">
+      <button class="actuator-card" data-device="led" type="button"><span class="actuator-head"><span class="actuator-name">LED 灯</span><span id="led-status" class="actuator-status">状态未知</span></span><span class="actuator-visual"><span class="bulb"></span></span><span class="actuator-hint">点击开关</span></button>
+      <button class="actuator-card" data-device="beep" type="button"><span class="actuator-head"><span class="actuator-name">BEEP</span><span id="beep-status" class="actuator-status">状态未知</span></span><span class="actuator-visual"><span class="speaker"><span class="speaker-waves"></span></span></span><span class="actuator-hint">点击开关</span></button>
+      <button class="actuator-card" data-device="sg90" type="button"><span class="actuator-head"><span class="actuator-name">SG90</span><span id="sg90-status" class="actuator-status">状态未知</span></span><span class="actuator-visual"><span class="servo"></span></span><span class="actuator-hint">点击切换位置</span></button>
+      <button class="actuator-card on" data-device="oled" type="button"><span class="actuator-head"><span class="actuator-name">OLED 屏幕</span><span id="oled-status" class="actuator-status">已开启</span></span><span class="actuator-visual"><span class="oled-screen" aria-hidden="true"><span class="oled-pixels"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span></span><span class="actuator-hint">点击开关</span></button>
+    </section>
+
+    <!-- 原始报文用于协议排查；自定义发布区域用于手动调试 DOWN 主题。 -->
+    <section class="bottom-grid">
+      <article class="message-panel"><h3>最近设备报文</h3><p>收到的 UP 内容</p><pre id="raw-message" class="raw">等待消息</pre></article>
+      <article class="message-panel"><h3>自定义发布</h3><p>用于调试 DOWN 主题</p><div class="custom-publish"><input id="publish-message" type="text" value="hello from webpage"><button id="publish-button" type="button">发布</button></div><p id="publish-status" class="publish-status">等待操作</p></article>
+    </section>
+  </main>
+  <script src="./mqtt-5.10.4.min.js"></script>
+  <script src="./mqtt-v2.js"></script>
+</body>
+</html>

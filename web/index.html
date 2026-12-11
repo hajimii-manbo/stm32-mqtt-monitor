@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STM32 MQTT 设备监控</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #eef2f6;
+      --surface: #ffffff;
+      --surface-muted: #f6f8fa;
+      --line: #d9e0e7;
+      --text: #18212b;
+      --muted: #66727f;
+      --blue: #146ef5;
+      --blue-soft: #e9f1ff;
+      --green: #138a5b;
+      --green-soft: #e8f7f0;
+      --orange: #c87510;
+      --red: #c33b46;
+      --red-soft: #fff0f1;
+      --shadow: 0 7px 24px rgba(24, 33, 43, .07);
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 18px clamp(18px, 4vw, 56px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand h1 { margin: 0; font-size: clamp(20px, 3vw, 28px); letter-spacing: 0; }
+    .brand p { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+    .connection { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; text-align: right; }
+    .connection-dot { width: 10px; height: 10px; border-radius: 50%; background: #9aa5b1; }
+    .connection-dot.online { background: var(--green); box-shadow: 0 0 0 4px var(--green-soft); }
+    .connection-dot.error { background: var(--red); box-shadow: 0 0 0 4px var(--red-soft); }
+
+    main { max-width: 1420px; margin: 0 auto; padding: 24px clamp(18px, 4vw, 56px) 40px; }
+    .status-strip { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+    .status-pill { border: 1px solid var(--line); background: var(--surface); color: var(--muted); padding: 8px 12px; border-radius: 7px; font-size: 13px; }
+    .status-pill strong { color: var(--text); font-weight: 600; }
+    .status-pill.active { border-color: #b8d0fb; background: var(--blue-soft); color: var(--blue); }
+
+    .grid { display: grid; gap: 18px; }
+    .overview-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 18px; }
+    .main-grid { grid-template-columns: minmax(0, 1.65fr) minmax(320px, .95fr); align-items: start; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+    .panel-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 17px 18px 0; }
+    .panel-header h2 { margin: 0; font-size: 16px; }
+    .panel-header p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+    .panel-body { padding: 18px; }
+
+    .metric { padding: 16px 18px; min-height: 126px; }
+    .metric-label { color: var(--muted); font-size: 13px; }
+    .metric-value { margin-top: 12px; font-size: clamp(27px, 4vw, 37px); line-height: 1; font-weight: 650; }
+    .metric-unit { margin-left: 4px; color: var(--muted); font-size: 14px; font-weight: 400; }
+    .metric-note { margin-top: 12px; color: var(--muted); font-size: 12px; }
+
+    .chart-wrap { position: relative; height: 300px; background: var(--surface-muted); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+    #trend-chart { width: 100%; height: 100%; display: block; }
+    .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; pointer-events: none; }
+    .chart-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; color: var(--muted); font-size: 12px; }
+    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .legend-line { width: 18px; height: 3px; border-radius: 2px; }
+
+    .control-section + .control-section { border-top: 1px solid var(--line); margin-top: 17px; padding-top: 17px; }
+    .control-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .control-title h3 { margin: 0; font-size: 14px; }
+    .control-title span { color: var(--muted); font-size: 12px; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 0; }
+    .switch-copy strong { display: block; font-size: 14px; font-weight: 600; }
+    .switch-copy small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .switch { position: relative; display: inline-flex; flex: 0 0 auto; }
+    .switch input { position: absolute; opacity: 0; pointer-events: none; }
+    .switch-track { width: 44px; height: 24px; border-radius: 20px; background: #b9c2cc; padding: 3px; transition: .18s ease; }
+    .switch-track::after { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: .18s ease; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+    .switch input:checked + .switch-track { background: var(--blue); }
+    .switch input:checked + .switch-track::after { transform: translateX(20px); }
+    .switch input:focus-visible + .switch-track { outline: 3px solid #c7dcff; outline-offset: 2px; }
+
+    .actuator-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .actuator { border: 1px solid var(--line); border-radius: 7px; padding: 12px; background: var(--surface-muted); }
+    .actuator-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 11px; }
+    .actuator-name { font-size: 13px; font-weight: 600; }
+    .actuator-state { color: var(--muted); font-size: 11px; }
+    .button-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .button-pair button, .publish-button { min-height: 34px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--text); font-size: 12px; }
+    .button-pair button:hover, .publish-button:hover { border-color: var(--blue); color: var(--blue); }
+    .button-pair button.selected { border-color: var(--blue); background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+    .button-pair button:disabled, .publish-button:disabled { cursor: not-allowed; opacity: .55; }
+
+    .custom-publish { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+    .custom-publish input { min-width: 0; border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; color: var(--text); background: var(--surface); }
+    .custom-publish input:focus { border-color: var(--blue); outline: 3px solid #e4edff; }
+    .publish-button { padding: 0 14px; background: var(--blue); border-color: var(--blue); color: #fff; }
+    .publish-button:hover { background: #0d5ed8; color: #fff; }
+    .publish-status { min-height: 18px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+
+    .data-table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+    th { color: var(--muted); font-weight: 600; background: var(--surface-muted); }
+    td { color: var(--text); }
+    .raw-message { margin: 0; min-height: 48px; padding: 11px; border: 1px solid var(--line); border-radius: 6px; background: #18212b; color: #d7e6f7; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 Consolas, monospace; }
+    .footer-note { margin-top: 16px; color: var(--muted); font-size: 12px; }
+
+    @media (max-width: 980px) {
+      .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .main-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .topbar { align-items: flex-start; flex-direction: column; }
+      .connection { text-align: left; }
+      .overview-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+      .metric { min-height: 112px; padding: 13px; }
+      .metric-value { font-size: 27px; }
+      .panel-body, .panel-header { padding-left: 13px; padding-right: 13px; }
+      .actuator-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>STM32 MQTT 设备监控</h1>
+      <p>传感器数据、执行器控制与 MQTT 通信状态</p>
+    </div>
+    <div class="connection" aria-live="polite">
+      <span id="connection-dot" class="connection-dot"></span>
+      <span id="status">正在连接 MQTT Broker...</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="status-strip" aria-live="polite">
+      <span id="data-mode-pill" class="status-pill">自动上报：<strong>关闭</strong></span>
+      <span id="auto-mode-pill" class="status-pill">自动模式：<strong>关闭</strong></span>
+      <span class="status-pill">接收主题：<strong>UP</strong></span>
+      <span class="status-pill">控制主题：<strong>DOWN</strong></span>
+      <span id="last-update" class="status-pill">最后更新：<strong>暂无</strong></span>
+    </div>
+
+    <section class="grid overview-grid" aria-label="当前传感器状态">
+      <article class="panel metric"><div class="metric-label">温度</div><div class="metric-value"><span id="temperature">--</span><span class="metric-unit">°C</span></div><div id="temperature-note" class="metric-note">等待 Data 数据</div></article>
+      <article class="panel metric"><div class="metric-label">湿度</div><div class="metric-value"><span id="humidity">--</span><span class="metric-unit">%</span></div><div id="humidity-note" class="metric-note">等待 Data 数据</div></article>
+      <article class="panel metric"><div class="metric-label">MQ2 气体</div><div class="metric-value"><span id="mq2">--</span><span class="metric-unit">级</span></div><div id="mq2-note" class="metric-note">等待 Data 数据</div></article>
+      <article class="panel metric"><div class="metric-label">光敏 / 热敏</div><div class="metric-value"><span id="light">--</span><span class="metric-unit"> / </span><span id="thermal">--</span></div><div class="metric-note">光敏 / 热敏原始值</div></article>
+    </section>
+
+    <section class="grid main-grid">
+      <div class="grid">
+        <article class="panel">
+          <div class="panel-header"><div><h2>传感器趋势</h2><p>最近收到的 Data 数据，最多保留 30 个采样点</p></div><span id="sample-count" class="status-pill">0 个采样点</span></div>
+          <div class="panel-body">
+            <div class="chart-wrap"><canvas id="trend-chart" aria-label="传感器趋势图"></canvas><div id="chart-empty" class="chart-empty">开启自动上报后等待传感器数据</div></div>
+            <div class="chart-legend">
+              <span class="legend-item"><i class="legend-line" style="background:#146ef5"></i>温度</span>
+              <span class="legend-item"><i class="legend-line" style="background:#138a5b"></i>湿度</span>
+              <span class="legend-item"><i class="legend-line" style="background:#c87510"></i>MQ2</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-header"><div><h2>最近一条设备报文</h2><p>原始内容便于核对 STM32 实际上报格式</p></div></div>
+          <div class="panel-body"><pre id="raw-message" class="raw-message">等待 UP 主题消息</pre><p class="footer-note">支持格式：Data:温度:湿度:MQ2:光敏:热敏:LED:S90:蜂鸣器</p></div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-header"><div><h2>数据记录</h2><p>用于快速查看最近收到的设备状态</p></div></div>
+          <div class="panel-body data-table-wrap">
+            <table><thead><tr><th>时间</th><th>温度</th><th>湿度</th><th>MQ2</th><th>光敏</th><th>热敏</th><th>LED</th><th>S90</th><th>蜂鸣器</th></tr></thead><tbody id="data-history"><tr><td colspan="9">暂无数据</td></tr></tbody></table>
+          </div>
+        </article>
+      </div>
+
+      <aside class="panel">
+        <div class="panel-header"><div><h2>设备控制</h2><p>所有控制命令发布到 DOWN 主题</p></div></div>
+        <div class="panel-body">
+          <div class="control-section">
+            <div class="control-title"><h3>运行模式</h3><span>发送 0 / 1</span></div>
+            <div class="switch-row"><div class="switch-copy"><strong>自动获取设备状态</strong><small>周期发送 getdata，STM32 开启后每 4 秒上报</small></div><label class="switch"><input id="data-toggle" type="checkbox"><span class="switch-track"></span></label></div>
+            <div class="switch-row"><div class="switch-copy"><strong>自动模式</strong><small>启用 STM32 传感器联动控制</small></div><label class="switch"><input id="auto-toggle" type="checkbox"><span class="switch-track"></span></label></div>
+          </div>
+
+          <div class="control-section">
+            <div class="control-title"><h3>执行器控制</h3><span>0 关闭 / 1 开启</span></div>
+            <div class="actuator-grid">
+              <div class="actuator" data-device="led"><div class="actuator-head"><span class="actuator-name">LED 灯</span><span id="led-state" class="actuator-state">状态未知</span></div><div class="button-pair"><button data-value="0" type="button">关闭</button><button data-value="1" type="button">开启</button></div></div>
+              <div class="actuator" data-device="beep"><div class="actuator-head"><span class="actuator-name">BEEP 蜂鸣器</span><span id="beep-state" class="actuator-state">状态未知</span></div><div class="button-pair"><button data-value="0" type="button">关闭</button><button data-value="1" type="button">开启</button></div></div>
+              <div class="actuator" data-device="sg90"><div class="actuator-head"><span class="actuator-name">SG90 舵机</span><span id="sg90-state" class="actuator-state">状态未知</span></div><div class="button-pair"><button data-value="0" type="button">关闭</button><button data-value="1" type="button">开启</button></div></div>
+              <div class="actuator" data-device="xxx"><div class="actuator-head"><span class="actuator-name">XXXX 执行器</span><span id="xxx-state" class="actuator-state">状态未知</span></div><div class="button-pair"><button data-value="0" type="button">关闭</button><button data-value="1" type="button">开启</button></div></div>
+            </div>
+          </div>
+
+          <div class="control-section">
+            <div class="control-title"><h3>自定义发布</h3><span>高级调试</span></div>
+            <div class="custom-publish"><input id="publish-message" type="text" value="hello from webpage" aria-label="要发布的 MQTT 字符串"><button id="publish-button" class="publish-button" type="button">发布</button></div>
+            <p id="publish-status" class="publish-status">输入字符串后点击发布。</p>
+          </div>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <script src="./mqtt-5.10.4.min.js"></script>
+  <script src="./mqtt-test.js"></script>
+</body>
+</html>
